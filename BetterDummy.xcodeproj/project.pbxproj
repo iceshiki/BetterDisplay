@@ -21,6 +21,7 @@
 		B410F4C7B78849239D1D294D /* BrightnessKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = B410F4C7B78849239D1D294E /* BrightnessKeys.swift */; };
 		B410F4C7B78849239D1D295D /* DDCBrightness.swift in Sources */ = {isa = PBXBuildFile; fileRef = B410F4C7B78849239D1D295E /* DDCBrightness.swift */; };
 		B410F4C7B78849239D1D296D /* DDCControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = B410F4C7B78849239D1D296E /* DDCControls.swift */; };
+		B410F4C7B78849239D1D297D /* DisplayModes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B410F4C7B78849239D1D297E /* DisplayModes.swift */; };
 		B410F4C7B78849239D1D293D /* NativeBrightness.swift in Sources */ = {isa = PBXBuildFile; fileRef = B410F4C7B78849239D1D293E /* NativeBrightness.swift */; };
 		AA162C2D272C63DC003CFC89 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = AA162C2C272C63DC003CFC89 /* Sparkle */; };
 		AA162C2F272C69F5003CFC89 /* UpdaterDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA162C2E272C69F5003CFC89 /* UpdaterDelegate.swift */; };
@@ -70,6 +71,7 @@
 		B410F4C7B78849239D1D294E /* BrightnessKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrightnessKeys.swift; sourceTree = "<group>"; };
 		B410F4C7B78849239D1D295E /* DDCBrightness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DDCBrightness.swift; sourceTree = "<group>"; };
 		B410F4C7B78849239D1D296E /* DDCControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DDCControls.swift; sourceTree = "<group>"; };
+		B410F4C7B78849239D1D297E /* DisplayModes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DisplayModes.swift; sourceTree = "<group>"; };
 		B410F4C7B78849239D1D293E /* NativeBrightness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeBrightness.swift; sourceTree = "<group>"; };
 		AA162C2E272C69F5003CFC89 /* UpdaterDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdaterDelegate.swift; sourceTree = "<group>"; };
 		AA162C30272C73D8003CFC89 /* appcast.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = appcast.xml; sourceTree = "<group>"; };
@@ -187,6 +189,7 @@
 				B410F4C7B78849239D1D294E /* BrightnessKeys.swift */,
 				B410F4C7B78849239D1D295E /* DDCBrightness.swift */,
 				B410F4C7B78849239D1D296E /* DDCControls.swift */,
+				B410F4C7B78849239D1D297E /* DisplayModes.swift */,
 				B410F4C7B78849239D1D293E /* NativeBrightness.swift */,
 				AACBDF4727308B060087638C /* DisplayManager.swift */,
 				AA457C6C2736FBDA002018C1 /* DummyManager.swift */,
@@ -436,6 +439,7 @@
 				B410F4C7B78849239D1D294D /* BrightnessKeys.swift in Sources */,
 				B410F4C7B78849239D1D295D /* DDCBrightness.swift in Sources */,
 				B410F4C7B78849239D1D296D /* DDCControls.swift in Sources */,
+				B410F4C7B78849239D1D297D /* DisplayModes.swift in Sources */,
 				B410F4C7B78849239D1D293D /* NativeBrightness.swift in Sources */,
 				AA457C642736E1B2002018C1 /* NSScreen+Extension.swift in Sources */,
 				AA964A8C2729C67F0064F7C7 /* PrefKey.swift in Sources */,

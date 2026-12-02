@@ -34,6 +34,8 @@ This branch is to hold the source code for BetterDummy OpenSource Edition.
 
 选择支持 DDC/CI 的外屏后，面板会显示该设备报告支持的 **Contrast**（对比度）和 **Monitor volume**（显示器音量）。对于支持读取当前输入并提供输入源列表的设备，可选择 **Input**，然后点击 **Switch Input** 切换。显示器音量对应显示器的扬声器或音频输出。
 
+通过菜单栏的 **Display Modes** 为独立实体屏切换分辨率和刷新率。菜单将 HiDPI 和标准模式分组，标记当前模式，并显示 macOS 提供的刷新率。选中模式后有 15 秒可点击 **Keep** 保存，点击 **Revert** 或等待超时可恢复原模式。
+
 使用 Xcode 打开 `BetterDummy.xcodeproj` 并构建 `BetterDummy`。项目使用独立的应用标识，首次构建可使用本机签名配置。社区版当前没有更新源。
 
 在仓库中运行以下命令可验证 DDC/CI 报文、输入源列表和通道匹配。

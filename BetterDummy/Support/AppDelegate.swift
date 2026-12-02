@@ -19,6 +19,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   }()
   let menu = AppMenu()
   let extraDimming = ExtraDimming()
+  let displayModes = DisplayModeMenu()
 
   // MARK: *** Setup app
 
@@ -518,6 +519,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
       return
     }
     self.isSleep = true
+    displayModes.revertPreview()
     if DummyManager.getNumOfDummies() > 0, !prefs.bool(forKey: PrefKey.disableTempSleep.rawValue) {
       let maxWidth = 1920
       let maxHeight = 1080

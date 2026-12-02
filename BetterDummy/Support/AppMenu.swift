@@ -45,6 +45,9 @@ class AppMenu {
     let resetDimming = NSMenuItem(title: "Reset Extra Dimming", action: #selector(ExtraDimming.resetAllFromControl(_:)), keyEquivalent: "")
     resetDimming.target = app.extraDimming
     self.appMenu.addItem(resetDimming)
+    let modes = NSMenuItem(title: "Display Modes", action: nil, keyEquivalent: "")
+    modes.submenu = app.displayModes.menu
+    self.appMenu.addItem(modes)
     self.appMenu.addItem(NSMenuItem.separator())
     var first = true
     for key in DummyManager.definedDummies.keys.sorted(by: <) {
