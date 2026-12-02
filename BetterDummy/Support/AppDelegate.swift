@@ -20,6 +20,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   let menu = AppMenu()
   let extraDimming = ExtraDimming()
   let displayModes = DisplayModeMenu()
+  lazy var displayPresets = DisplayPresetMenu(modes: displayModes, defaults: prefs)
 
   // MARK: *** Setup app
 

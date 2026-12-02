@@ -2,7 +2,7 @@ import AppKit
 import ApplicationServices
 
 enum DisplayModes {
-  struct Description: Hashable {
+  struct Description: Codable, Hashable {
     let width: Int
     let height: Int
     let pixelWidth: Int
@@ -48,35 +48,85 @@ enum DisplayModes {
     }
   }
 
+  static func activeDisplayIDs() -> [CGDirectDisplayID]? {
+    var count: UInt32 = 0
+    guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return nil }
+    var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+    guard CGGetActiveDisplayList(count, &ids, &count) == .success else { return nil }
+    return Array(ids.prefix(Int(count)))
+  }
+
   static func identity(for display: CGDirectDisplayID) -> UUID? {
     guard let uuid = CGDisplayCreateUUIDFromDisplayID(display)?.takeRetainedValue() else { return nil }
     return UUID(uuidString: CFUUIDCreateString(nil, uuid) as String)
   }
 
-  static func apply(_ mode: CGDisplayMode, to display: CGDirectDisplayID, scope: CGConfigureOption) -> CGError {
+  struct Origin: Codable, Equatable {
+    let x: Int32
+    let y: Int32
+
+    init?(_ point: CGPoint) {
+      guard let x = Int32(exactly: point.x), let y = Int32(exactly: point.y) else { return nil }
+      self.x = x
+      self.y = y
+    }
+
+    var isMain: Bool { x == 0 && y == 0 }
+  }
+
+  struct State {
+    let display: CGDirectDisplayID
+    let identity: UUID
+    let mode: CGDisplayMode
+    var origin: Origin?
+
+    var isConnected: Bool {
+      CGDisplayIsActive(display) != 0 && CGDisplayIsInMirrorSet(display) == 0 &&
+        DisplayModes.identity(for: display) == identity
+    }
+
+    func current() -> State? {
+      guard isConnected, let mode = CGDisplayCopyDisplayMode(display) else { return nil }
+      let actualOrigin = Origin(CGDisplayBounds(display).origin)
+      if origin != nil && actualOrigin == nil { return nil }
+      return State(display: display, identity: identity, mode: mode, origin: origin == nil ? nil : actualOrigin)
+    }
+
+    func matches(_ other: State) -> Bool {
+      display == other.display && identity == other.identity &&
+        Description(mode) == Description(other.mode) && origin == other.origin
+    }
+  }
+
+  static func apply(_ states: [State], scope: CGConfigureOption) -> CGError {
+    guard !states.isEmpty, states.allSatisfy(\.isConnected) else { return .illegalArgument }
     var config: CGDisplayConfigRef?
     let begin = CGBeginDisplayConfiguration(&config)
     guard begin == .success, let config = config else { return begin == .success ? .failure : begin }
-    let request = CGConfigureDisplayWithDisplayMode(config, display, mode, nil)
-    guard request == .success else {
-      CGCancelDisplayConfiguration(config)
-      return request
+    for state in states {
+      let result = CGConfigureDisplayWithDisplayMode(config, state.display, state.mode, nil)
+      guard result == .success else {
+        CGCancelDisplayConfiguration(config)
+        return result
+      }
+    }
+    // Establish the primary display before assigning relative coordinates.
+    for state in states.sorted(by: { $0.origin?.isMain == true && $1.origin?.isMain != true }) {
+      guard let origin = state.origin else { continue }
+      let result = CGConfigureDisplayOrigin(config, state.display, origin.x, origin.y)
+      guard result == .success else {
+        CGCancelDisplayConfiguration(config)
+        return result
+      }
     }
     return CGCompleteDisplayConfiguration(config, scope)
   }
 }
 
 final class DisplayModeMenu: NSObject, NSMenuDelegate {
-  private struct Choice {
-    let display: CGDirectDisplayID
-    let identity: UUID
-    let mode: CGDisplayMode
-  }
-
   private struct Preview {
-    let choice: Choice
-    let original: CGDisplayMode
-    let applied: CGDisplayMode
+    let original: [DisplayModes.State]
+    let applied: [DisplayModes.State]
   }
 
   let menu = NSMenu()
@@ -124,7 +174,7 @@ final class DisplayModeMenu: NSObject, NSMenuDelegate {
           } ? "\(description.title) (\(description.pixelWidth) × \(description.pixelHeight) pixels)" : description.title
           let row = NSMenuItem(title: title, action: #selector(selectMode(_:)), keyEquivalent: "")
           row.target = self
-          row.representedObject = Choice(display: display, identity: identity, mode: mode)
+          row.representedObject = DisplayModes.State(display: display, identity: identity, mode: mode)
           row.state = isCurrent ? .on : .off
           row.isEnabled = !isCurrent && preview == nil
           displayMenu.addItem(row)
@@ -137,52 +187,57 @@ final class DisplayModeMenu: NSObject, NSMenuDelegate {
   }
 
   @objc private func selectMode(_ item: NSMenuItem) {
-    guard let choice = item.representedObject as? Choice else { return }
-    DispatchQueue.main.async { self.beginPreview(choice) }
+    guard let choice = item.representedObject as? DisplayModes.State else { return }
+    DispatchQueue.main.async { self.beginPreview([choice], title: "Keep this display mode?") }
   }
 
-  private func beginPreview(_ choice: Choice) {
-    guard preview == nil, !app.isSleep, isCurrentDisplay(choice),
-          let original = CGDisplayCopyDisplayMode(choice.display),
-          !DisplayModes.isSame(original, choice.mode) else { return }
+  var hasPreview: Bool { preview != nil }
 
-    let result = DisplayModes.apply(choice.mode, to: choice.display, scope: .forAppOnly)
+  func beginPreview(_ requested: [DisplayModes.State], title: String) {
+    guard preview == nil, !app.isSleep, !requested.isEmpty else { return }
+    guard matchesTopology(requested) else {
+      showError("The display configuration has changed.")
+      return
+    }
+    let original = requested.compactMap { $0.current() }
+    guard original.count == requested.count else {
+      showError("The display configuration has changed.")
+      return
+    }
+    guard zip(requested, original).contains(where: { !$0.matches($1) }) else { return }
+
+    let result = DisplayModes.apply(requested, scope: .forAppOnly)
     guard result == .success else {
-      showError("macOS could not apply this display mode (\(result.rawValue)).")
+      showError("macOS could not apply the display configuration (\(result.rawValue)).")
       return
     }
-    // macOS may canonicalize the mode ID. Retain what the system actually applied.
-    guard let applied = CGDisplayCopyDisplayMode(choice.display),
-          DisplayModes.Description(applied) == DisplayModes.Description(choice.mode) else {
-      if isCurrentDisplay(choice) {
-        _ = DisplayModes.apply(original, to: choice.display, scope: .forAppOnly)
-      }
-      showError("macOS did not apply the selected display mode.")
+    let applied = requested.compactMap { $0.current() }
+    guard applied.count == requested.count, zip(requested, applied).allSatisfy({ $0.matches($1) }) else {
+      let connected = original.filter(\.isConnected)
+      _ = DisplayModes.apply(connected, scope: .forAppOnly)
+      showError("macOS did not apply the requested display configuration.")
       return
     }
 
-    preview = Preview(choice: choice, original: original, applied: applied)
-    showConfirmation(for: choice.display)
+    preview = Preview(original: original, applied: applied)
+    if let display = requested.first(where: { $0.origin?.isMain == true })?.display ?? requested.first?.display {
+      showConfirmation(for: display, title: title)
+    }
     let timer = Timer(timeInterval: 15, repeats: false) { [weak self] _ in self?.revertPreview() }
     RunLoop.main.add(timer, forMode: .common)
     timeout = timer
   }
 
-  private func isCurrentDisplay(_ choice: Choice) -> Bool {
-    CGDisplayIsActive(choice.display) != 0 && CGDisplayIsInMirrorSet(choice.display) == 0 &&
-      DisplayModes.identity(for: choice.display) == choice.identity
-  }
-
-  private func showConfirmation(for display: CGDirectDisplayID) {
+  private func showConfirmation(for display: CGDirectDisplayID, title: String) {
     let screen = NSScreen.screens.first { $0.displayID == display } ?? NSScreen.main
     let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 340, height: 110),
                         styleMask: [.titled], backing: .buffered, defer: false)
-    panel.title = "Keep this display mode?"
+    panel.title = title
     panel.isReleasedWhenClosed = false
     panel.hidesOnDeactivate = false
     panel.level = .statusBar
     panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-    let message = NSTextField(wrappingLabelWithString: "The previous mode will be restored after 15 seconds.")
+    let message = NSTextField(wrappingLabelWithString: "The previous configuration will be restored after 15 seconds.")
     let revert = NSButton(title: "Revert", target: self, action: #selector(revertPreview))
     revert.keyEquivalent = "\u{1b}"
     let keep = NSButton(title: "Keep", target: self, action: #selector(keepPreview))
@@ -215,8 +270,8 @@ final class DisplayModeMenu: NSObject, NSMenuDelegate {
 
   @objc private func keepPreview() {
     guard let preview = preview else { return }
-    guard isPreviewActive(preview) else { finishPreview(); return }
-    let result = DisplayModes.apply(preview.applied, to: preview.choice.display, scope: .permanently)
+    guard matchesTopology(preview.applied), preview.applied.allSatisfy(isPreviewActive) else { revertPreview(); return }
+    let result = DisplayModes.apply(preview.applied, scope: .permanently)
     if result == .success {
       finishPreview()
     } else {
@@ -228,17 +283,24 @@ final class DisplayModeMenu: NSObject, NSMenuDelegate {
   @objc func revertPreview() {
     guard let preview = preview else { return }
     finishPreview()
-    guard isPreviewActive(preview) else { return }
-    let display = preview.choice.display
-    let result = DisplayModes.apply(preview.original, to: display, scope: .forAppOnly)
+    let restore = zip(preview.original, preview.applied).compactMap { original, applied in
+      isPreviewActive(applied) ? original : nil
+    }
+    guard !restore.isEmpty else { return }
+    let result = DisplayModes.apply(restore, scope: .forAppOnly)
     if result != .success {
-      showError("macOS could not restore the previous mode (\(result.rawValue)).")
+      showError("macOS could not restore the previous display configuration (\(result.rawValue)).")
     }
   }
 
-  private func isPreviewActive(_ preview: Preview) -> Bool {
-    guard isCurrentDisplay(preview.choice), let active = CGDisplayCopyDisplayMode(preview.choice.display) else { return false }
-    return DisplayModes.isSame(active, preview.applied)
+  private func matchesTopology(_ states: [DisplayModes.State]) -> Bool {
+    if !states.contains(where: { $0.origin != nil }) { return true }
+    guard let ids = DisplayModes.activeDisplayIDs() else { return false }
+    return Set(ids) == Set(states.map(\.display))
+  }
+
+  private func isPreviewActive(_ state: DisplayModes.State) -> Bool {
+    state.current().map(state.matches) == true
   }
 
   private func finishPreview() {

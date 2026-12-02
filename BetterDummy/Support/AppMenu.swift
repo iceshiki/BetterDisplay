@@ -48,6 +48,9 @@ class AppMenu {
     let modes = NSMenuItem(title: "Display Modes", action: nil, keyEquivalent: "")
     modes.submenu = app.displayModes.menu
     self.appMenu.addItem(modes)
+    let presets = NSMenuItem(title: "Display Presets", action: nil, keyEquivalent: "")
+    presets.submenu = app.displayPresets.menu
+    self.appMenu.addItem(presets)
     self.appMenu.addItem(NSMenuItem.separator())
     var first = true
     for key in DummyManager.definedDummies.keys.sorted(by: <) {

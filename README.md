@@ -36,6 +36,8 @@ This branch is to hold the source code for BetterDummy OpenSource Edition.
 
 通过菜单栏的 **Display Modes** 为独立实体屏切换分辨率和刷新率。菜单将 HiDPI 和标准模式分组，标记当前模式，并显示 macOS 提供的刷新率。选中模式后有 15 秒可点击 **Keep** 保存，点击 **Revert** 或等待超时可恢复原模式。
 
+通过 **Display Presets → Save Current Configuration…** 保存所有当前实体屏的分辨率、刷新率、排列和主屏。以后在 **Apply Preset** 下选择预设，再在 15 秒内确认。应用前会检查已连接屏幕和可用模式，配置不匹配时会保留当前设置。
+
 使用 Xcode 打开 `BetterDummy.xcodeproj` 并构建 `BetterDummy`。项目使用独立的应用标识，首次构建可使用本机签名配置。社区版当前没有更新源。
 
 在仓库中运行以下命令可验证 DDC/CI 报文、输入源列表和通道匹配。
