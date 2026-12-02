@@ -24,6 +24,13 @@ final class ExtraDimming: NSObject {
   private static let maximum = 95
   private var levels: [CGDirectDisplayID: Int] = [:]
   private var overlays: [CGDirectDisplayID: DimmingOverlay] = [:]
+  private let ddcQueue = DispatchQueue(label: "org.betterdummy.ddc", qos: .userInitiated)
+  private var ddcEndpoints: [CGDirectDisplayID: DDCBrightness.Endpoint] = [:]
+  private var ddcTargets: [CGDirectDisplayID: Int] = [:]
+  private var ddcPositions: [CGDirectDisplayID: Int] = [:]
+  private var ddcWrites: [CGDirectDisplayID: DispatchWorkItem] = [:]
+  private var ddcTopology = 0
+  private var ddcDiscovery: DispatchWorkItem?
 
   private let displayPicker = NSPopUpButton()
   private let slider = NSSlider(value: 0, minValue: 0, maxValue: Double(maximum), target: nil, action: nil)
@@ -91,6 +98,9 @@ final class ExtraDimming: NSObject {
     if let native = native {
       let position = amount > 0 ? -amount : NativeBrightness.position(for: native)
       setCombinedBrightness(position + step, native: native, for: display)
+    } else if let endpoint = ddcEndpoints[display] {
+      let position = ddcTargets[display] ?? (amount > 0 ? -amount : ddcPositions[display] ?? endpoint.value.percent)
+      setDDCBrightness(position + step, for: display)
     } else {
       setDimming(amount - step, for: display)
     }
@@ -102,6 +112,69 @@ final class ExtraDimming: NSObject {
     // Apply the backlight before changing the overlay so a rejected write preserves the current setting.
     guard abs(desired - native) < 0.001 || NativeBrightness.set(desired, for: display) else { return }
     setDimming(-max(-Self.maximum, position), for: display)
+  }
+
+  private func refreshDDC(for screens: [NSScreen]) {
+    ddcTopology += 1
+    let topology = ddcTopology
+    ddcDiscovery?.cancel()
+    ddcDiscovery = nil
+    ddcEndpoints.removeAll()
+    ddcTargets.removeAll()
+    ddcPositions.removeAll()
+    ddcWrites.values.forEach { $0.cancel() }
+    ddcWrites.removeAll()
+
+    let targets = Set(screens.map(\.displayID).filter { CGDisplayIsBuiltin($0) == 0 && NativeBrightness.value(for: $0) == nil })
+    guard !targets.isEmpty else { return }
+    let work = DispatchWorkItem { [weak self] in
+      let endpoints = DDCBrightness.discover(targets: targets)
+      DispatchQueue.main.async {
+        guard let self = self, self.ddcTopology == topology else { return }
+        self.ddcDiscovery = nil
+        self.ddcEndpoints = endpoints
+        self.updateSlider()
+      }
+    }
+    ddcDiscovery = work
+    ddcQueue.asyncAfter(deadline: .now() + 0.3, execute: work)
+  }
+
+  private func setDDCBrightness(_ position: Int, for display: CGDirectDisplayID) {
+    ddcTargets[display] = min(100, max(-Self.maximum, position))
+    applyDDCTarget(for: display)
+  }
+
+  private func applyDDCTarget(for display: CGDirectDisplayID) {
+    guard ddcWrites[display] == nil, let target = ddcTargets[display],
+          let endpoint = ddcEndpoints[display] else { return }
+    let raw = endpoint.value.rawValue(at: target)
+    if raw == endpoint.value.current {
+      ddcTargets.removeValue(forKey: display)
+      ddcPositions[display] = max(0, target)
+      setDimming(-target, for: display)
+      return
+    }
+
+    let topology = ddcTopology
+    let work = DispatchWorkItem { [weak self] in
+      let success = endpoint.write(raw, to: display)
+      DispatchQueue.main.async {
+        guard let self = self, self.ddcTopology == topology else { return }
+        self.ddcWrites.removeValue(forKey: display)
+        if success {
+          self.ddcEndpoints[display]?.value = .init(current: raw, maximum: endpoint.value.maximum)
+          self.applyDDCTarget(for: display)
+        } else {
+          self.ddcEndpoints.removeValue(forKey: display)
+          self.ddcTargets.removeValue(forKey: display)
+          self.ddcPositions.removeValue(forKey: display)
+        }
+        if display == self.selectedDisplay { self.updateSlider() }
+      }
+    }
+    ddcWrites[display] = work
+    ddcQueue.async(execute: work)
   }
 
   func setDimming(_ amount: Int, for display: CGDirectDisplayID) {
@@ -129,12 +202,15 @@ final class ExtraDimming: NSObject {
     }
     overlays.removeAll()
     levels.removeAll()
+    ddcTargets.removeAll()
+    ddcPositions.removeAll()
     updateSlider()
   }
 
   @objc func screensChanged() {
     let screens = eligibleScreens
     let activeIDs = Set(screens.map(\.displayID))
+    refreshDDC(for: screens)
     for (id, amount) in Array(levels) {
       if activeIDs.contains(id) {
         setDimming(amount, for: id)
@@ -188,7 +264,11 @@ final class ExtraDimming: NSObject {
       controls = window
     }
 
-    updateDisplayPicker(eligibleScreens)
+    let screens = eligibleScreens
+    if ddcDiscovery == nil && ddcEndpoints.isEmpty && controls?.isVisible == false {
+      refreshDDC(for: screens)
+    }
+    updateDisplayPicker(screens)
     keyToggle.state = brightnessKeys.isEnabled ? .on : .off
     if #available(macOS 14, *) {
       NSApp.activate()
@@ -224,6 +304,13 @@ final class ExtraDimming: NSObject {
       slider.setAccessibilityLabel("Brightness")
       slider.integerValue = level > 0 ? -level : NativeBrightness.position(for: native)
       valueLabel.stringValue = level > 0 ? "\(level)% extra dimming" : "\(Int((native * 100).rounded()))% backlight"
+    } else if let id = selectedDisplay, let endpoint = ddcEndpoints[id] {
+      slider.minValue = -Double(Self.maximum)
+      slider.maxValue = 100
+      slider.setAccessibilityLabel("DDC brightness")
+      let position = ddcTargets[id] ?? (level > 0 ? -level : ddcPositions[id] ?? endpoint.value.percent)
+      slider.integerValue = position
+      valueLabel.stringValue = position < 0 ? "\(-position)% extra dimming" : "\(position)% DDC backlight"
     } else {
       slider.minValue = -Double(Self.maximum)
       slider.maxValue = 0
@@ -235,10 +322,10 @@ final class ExtraDimming: NSObject {
 
   @objc private func sliderChanged() {
     if let id = selectedDisplay {
-      if slider.maxValue > 0 {
-        if let native = NativeBrightness.value(for: id) {
-          setCombinedBrightness(slider.integerValue, native: native, for: id)
-        }
+      if let native = NativeBrightness.value(for: id) {
+        setCombinedBrightness(slider.integerValue, native: native, for: id)
+      } else if ddcEndpoints[id] != nil {
+        setDDCBrightness(slider.integerValue, for: id)
       } else {
         setDimming(-slider.integerValue, for: id)
       }

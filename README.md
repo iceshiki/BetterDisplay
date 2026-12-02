@@ -26,12 +26,19 @@ This branch is to hold the source code for BetterDummy OpenSource Edition.
 | 4 | 自动化和高级图像控制 | 在统一的显示状态模型上提供 CLI、快捷指令和场景切换。随后评估色彩配置、色温和 XDR/EDR 增亮，按设备支持情况测试恢复、持续可用性和 HDR/SDR 切换。参考 [Crisp](https://github.com/didriksg/Crisp) 和 [BetterDisplay 发布记录](https://github.com/waydabber/BetterDisplay/releases)。 |
 | 5 | 画中画、串流和高级设备管理 | 优先用 [ScreenCaptureKit](https://developer.apple.com/documentation/ScreenCaptureKit) 验证显示器和窗口采集、权限变更及断开恢复。EDID 覆盖、HDMI-CEC 等按接口与设备实测逐项纳入，并验证原配置恢复。 |
 
-### 首版使用方法
+### 使用方法
 
-在菜单栏打开 **Extra Dimming…** 并选择屏幕。滑块向左调暗、向右调亮，步长为 1 个百分点。原生亮度可控的屏幕在 6.25% 的低背光档衔接额外调暗区，其他屏幕可在 0–95% 范围内使用软件调暗。菜单栏的 **Reset Extra Dimming** 可复原所有软件遮罩，退出应用也会移除遮罩。
+在菜单栏打开 **Extra Dimming…** 并选择屏幕。滑块向左调暗、向右调亮，步长为 1 个百分点。DDC 外屏的实际背光档位取决于显示器硬件。原生亮度可控的屏幕在 6.25% 的低背光档衔接额外调暗区，Apple Silicon 上能通过 DDC/CI 唯一识别的外屏也支持背光和软件调暗衔接，其余屏幕可在 0–95% 范围内使用软件调暗。菜单栏的 **Reset Extra Dimming** 可复原所有软件遮罩，退出应用也会移除遮罩。
 
 勾选 **Use brightness keys (5% per press)** 并在 macOS 辅助功能中授权后，每次按实体亮度键调整 5 个百分点，范围端点会截断。控制窗口获得焦点时，亮度键调整选中的屏幕。其他时候优先调整内建屏，没有内建屏时调整主屏。
 
 使用 Xcode 打开 `BetterDummy.xcodeproj` 并构建 `BetterDummy`。项目使用独立的应用标识，首次构建可使用本机签名配置。社区版当前没有更新源。
 
-额外调暗百分比表示黑色遮罩的不透明度，复原遮罩时保留背光档位。菜单栏等系统界面可能位于遮罩上方。当前支持独立桌面，额外调暗量在当前运行期间保留。原生背光使用 macOS 的 DisplayServices 接口，DDC/CI 仍待接入。
+在仓库中运行以下命令可验证 DDC/CI 报文和通道匹配。
+
+```sh
+xcrun swiftc BetterDummy/Support/DDCBrightness.swift Tests/DDCBrightnessChecks.swift -o /tmp/betterdummy-ddc-checks
+/tmp/betterdummy-ddc-checks
+```
+
+额外调暗百分比表示黑色遮罩的不透明度，复原遮罩时保留背光档位。菜单栏等系统界面可能位于遮罩上方。当前支持独立桌面，额外调暗量在当前运行期间保留。原生背光使用 macOS 的 DisplayServices 接口。DDC/CI 要求显示器和接口支持该协议，并在显示器菜单中启用。应用按 EDID 匹配设备，通道不明确或通讯失败时使用软件调暗。外屏硬件读写仍待连接设备实测。协议和匹配参考 [m1ddc](https://github.com/waydabber/m1ddc/tree/9d75fb6)。

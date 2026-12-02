@@ -31,6 +31,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     DummyManager.restoreDummiesFromPrefs()
     self.updaterController?.startUpdater()
     self.displayReconfiguration(force: true)
+    extraDimming.screensChanged()
 
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(self.sleepNotification), name: NSWorkspace.screensDidSleepNotification, object: nil)
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(self.sleepNotification), name: NSWorkspace.willSleepNotification, object: nil)
