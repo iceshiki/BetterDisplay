@@ -32,6 +32,14 @@ class DummyManager {
     return self.dummyCounter
   }
 
+  static func createCustomDummy(_ config: CustomDummyConfiguration, serial: UInt32 = 0) -> Int? {
+    guard config.isValid else { return nil }
+    let dummy = Dummy(dummyDefinition: config.definition, serialNum: serial, doConnect: false, customConfiguration: config)
+    self.dummyCounter += 1
+    self.definedDummies[self.dummyCounter] = DefinedDummy(dummy: dummy, definitionId: nil)
+    return self.dummyCounter
+  }
+
   static func getDummies() -> [Dummy] {
     var dummies: [Dummy] = []
     for definedDummy in self.definedDummies.values {
@@ -126,15 +134,20 @@ class DummyManager {
     guard prefs.integer(forKey: "numOfDummyDisplays") > 0 else {
       return
     }
-    for i in 1 ... prefs.integer(forKey: PrefKey.numOfDummyDisplays.rawValue) where prefs.object(forKey: "\(PrefKey.display.rawValue)\(i)") != nil {
-      if let number = DummyManager.createDummyByDefinitionId(prefs.integer(forKey: "\(PrefKey.display.rawValue)\(i)"), serialNum: UInt32(prefs.integer(forKey: "\(PrefKey.serial.rawValue)\(i)")), doConnect: false) {
-        if let dummy = DummyManager.getDummyByNumber(number) {
-          dummy.associatedDisplayPrefsId = prefs.string(forKey: "\(PrefKey.associatedDisplayPrefsId.rawValue)\(i)") ?? ""
-          dummy.associatedDisplayName = prefs.string(forKey: "\(PrefKey.associatedDisplayName.rawValue)\(i)") ?? ""
-          if prefs.bool(forKey: "\(PrefKey.isConnected.rawValue)\(i)") {
-            _ = dummy.connect()
-          }
-        }
+    for i in 1 ... prefs.integer(forKey: PrefKey.numOfDummyDisplays.rawValue) {
+      let serial = UInt32(exactly: prefs.integer(forKey: "\(PrefKey.serial.rawValue)\(i)")) ?? 0
+      let number: Int?
+      if let data = prefs.data(forKey: "\(PrefKey.customDummy.rawValue)\(i)") {
+        let config = try? PropertyListDecoder().decode(CustomDummyConfiguration.self, from: data)
+        number = config.flatMap { createCustomDummy($0, serial: serial) }
+      } else {
+        number = createDummyByDefinitionId(prefs.integer(forKey: "\(PrefKey.display.rawValue)\(i)"), serialNum: serial, doConnect: false)
+      }
+      guard let number = number, let dummy = getDummyByNumber(number) else { continue }
+      dummy.associatedDisplayPrefsId = prefs.string(forKey: "\(PrefKey.associatedDisplayPrefsId.rawValue)\(i)") ?? ""
+      dummy.associatedDisplayName = prefs.string(forKey: "\(PrefKey.associatedDisplayName.rawValue)\(i)") ?? ""
+      if prefs.bool(forKey: "\(PrefKey.isConnected.rawValue)\(i)") {
+        _ = dummy.connect()
       }
     }
     app.menu.populateAppMenu()
@@ -150,6 +163,8 @@ class DummyManager {
     for key in DummyManager.definedDummies.keys.sorted(by: <) {
       if let definedDummy = DummyManager.definedDummies[key] {
         prefs.set(definedDummy.definitionId, forKey: "\(PrefKey.display.rawValue)\(i)")
+        let data = definedDummy.dummy.customConfiguration.flatMap { try? PropertyListEncoder().encode($0) }
+        prefs.set(data, forKey: "\(PrefKey.customDummy.rawValue)\(i)")
         prefs.set(definedDummy.dummy.serialNum, forKey: "\(PrefKey.serial.rawValue)\(i)")
         prefs.set(definedDummy.dummy.isConnected, forKey: "\(PrefKey.isConnected.rawValue)\(i)")
         prefs.set(definedDummy.dummy.associatedDisplayPrefsId, forKey: "\(PrefKey.associatedDisplayPrefsId.rawValue)\(i)")

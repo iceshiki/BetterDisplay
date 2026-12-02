@@ -7,6 +7,7 @@
 enum PrefKey: String {
   // Dummy specific
   case display
+  case customDummy
   case serial
   case isConnected
   case associatedDisplayPrefsId

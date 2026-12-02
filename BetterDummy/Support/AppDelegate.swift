@@ -75,6 +75,53 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
 
   // MARK: *** Handlers - Specific dummy management
 
+  @objc func createCustomDummy() {
+    let alert = NSAlert()
+    alert.messageText = "Create Custom Virtual Display"
+    let name = NSTextField(string: "Virtual Display")
+    let width = NSTextField(string: "1920")
+    let height = NSTextField(string: "1080")
+    let refresh = NSTextField(string: "60")
+    let hiDPI = NSButton(checkboxWithTitle: "HiDPI (2×)", target: nil, action: nil)
+    hiDPI.state = .on
+    let grid = NSGridView(views: [
+      [NSTextField(labelWithString: "Name"), name],
+      [NSTextField(labelWithString: "Pixel width"), width],
+      [NSTextField(labelWithString: "Pixel height"), height],
+      [NSTextField(labelWithString: "Refresh rate (Hz)"), refresh],
+      [NSTextField(labelWithString: ""), hiDPI]
+    ])
+    name.widthAnchor.constraint(equalToConstant: 170).isActive = true
+    grid.frame.size = grid.fittingSize
+    alert.accessoryView = grid
+    alert.addButton(withTitle: "Create")
+    alert.addButton(withTitle: "Cancel")
+    alert.window.initialFirstResponder = name
+    while alert.runModal() == .alertFirstButtonReturn {
+      let config = CustomDummyConfiguration(
+        name: name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
+        width: Int(width.stringValue) ?? 0,
+        height: Int(height.stringValue) ?? 0,
+        refreshRate: Double(refresh.stringValue.replacingOccurrences(of: ",", with: ".")) ?? 0,
+        hiDPI: hiDPI.state == .on)
+      guard config.isAllowed, let number = DummyManager.createCustomDummy(config),
+            let dummy = DummyManager.getDummyByNumber(number) else {
+        let maximum = prefs.bool(forKey: PrefKey.enable16K.rawValue) ? 16384 : 8192
+        alert.informativeText = "Enter a name of up to 64 characters, a width of 640–\(maximum) and height of 480–\(maximum) pixels, and a refresh rate of 24–240 Hz. HiDPI requires even pixel dimensions."
+        continue
+      }
+      guard dummy.connect() else {
+        DummyManager.discardDummyByNumber(number)
+        alert.informativeText = "macOS could not connect this virtual display. Check the settings and try again."
+        continue
+      }
+      DummyManager.storeDummiesToPrefs()
+      menu.populateAppMenu()
+      dummy.selectInitialCustomMode()
+      return
+    }
+  }
+
   @objc func createDummy(_ sender: AnyObject?) {
     if let menuItem = sender as? NSMenuItem {
       os_log("Connecting dummy tagged in new menu as %{public}@", type: .info, "\(menuItem.tag)")

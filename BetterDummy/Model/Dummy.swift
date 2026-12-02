@@ -11,6 +11,7 @@ import os.log
 class Dummy: Equatable {
   var virtualDisplay: CGVirtualDisplay?
   var dummyDefinition: DummyDefinition
+  let customConfiguration: CustomDummyConfiguration?
   let serialNum: UInt32
   var isConnected: Bool = false
   var isSleepDisconnected: Bool = false
@@ -22,20 +23,21 @@ class Dummy: Equatable {
     lhs.serialNum == rhs.serialNum
   }
 
-  init(dummyDefinition: DummyDefinition, serialNum: UInt32 = 0, doConnect: Bool = true) {
+  init(dummyDefinition: DummyDefinition, serialNum: UInt32 = 0, doConnect: Bool = true, customConfiguration: CustomDummyConfiguration? = nil) {
     var storedSerialNum: UInt32 = serialNum
     if storedSerialNum == 0 {
-      storedSerialNum = UInt32.random(in: 0 ... UInt32.max)
+      storedSerialNum = UInt32.random(in: 1 ... UInt32.max)
     }
     self.dummyDefinition = dummyDefinition
     self.serialNum = storedSerialNum
+    self.customConfiguration = customConfiguration
     if doConnect {
       _ = self.connect()
     }
   }
 
   func getName() -> String {
-    "Dummy \(self.dummyDefinition.description.components(separatedBy: " ").first ?? self.dummyDefinition.description)"
+    "Dummy \(customConfiguration?.name ?? self.dummyDefinition.description.components(separatedBy: " ").first ?? self.dummyDefinition.description)"
   }
 
   func getMenuItemTitle() -> String {
@@ -56,7 +58,13 @@ class Dummy: Equatable {
       self.disconnect()
     }
     let name: String = self.getName()
-    if let virtualDisplay = Dummy.createVirtualDisplay(self.dummyDefinition, name: name, serialNum: self.serialNum) {
+    let display: CGVirtualDisplay?
+    if let customConfiguration = customConfiguration {
+      display = Self.createCustomDisplay(customConfiguration, name: name, serial: serialNum)
+    } else {
+      display = Self.createVirtualDisplay(dummyDefinition, name: name, serialNum: serialNum)
+    }
+    if let virtualDisplay = display {
       self.virtualDisplay = virtualDisplay
       self.displayIdentifier = virtualDisplay.displayID
       self.isConnected = true
@@ -65,6 +73,26 @@ class Dummy: Equatable {
     } else {
       os_log("Failed to connect display %{public}@", type: .info, "\(name)")
       return false
+    }
+  }
+
+  func selectInitialCustomMode(retries: Int = 5) {
+    guard let config = customConfiguration, config.hiDPI, isConnected else { return }
+    if let display = DisplayManager.getDisplayById(displayIdentifier) {
+      display.updateResolutions()
+      if let resolution = display.resolutions.first(where: {
+        $0.value.hiDPI && $0.value.width == config.width / 2 && $0.value.height == config.height / 2
+      }) {
+        if !resolution.value.isActive {
+          display.changeResolution(resolutionItemNumber: Int32(resolution.key))
+          app.menu.populateAppMenu()
+        }
+        return
+      }
+    }
+    guard retries > 0 else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+      self?.selectInitialCustomMode(retries: retries - 1)
     }
   }
 
@@ -87,6 +115,31 @@ class Dummy: Equatable {
     self.isConnected = false
     self.isSleepDisconnected = sleepDisconnect
     os_log("Disconnected virtual display: %{public}@", type: .info, "\(self.getName())")
+  }
+
+  private static func createCustomDisplay(_ config: CustomDummyConfiguration, name: String, serial: UInt32) -> CGVirtualDisplay? {
+    guard config.isAllowed, let descriptor = CGVirtualDisplayDescriptor() else { return nil }
+    descriptor.name = name
+    descriptor.vendorID = 0xF0F0
+    descriptor.productID = 0x8000 | (serial >> 16)
+    descriptor.serialNum = serial
+    descriptor.maxPixelsWide = UInt32(config.width)
+    descriptor.maxPixelsHigh = UInt32(config.height)
+    descriptor.sizeInMillimeters = CGSize(width: Double(config.width) * 25.4 / 110,
+                                          height: Double(config.height) * 25.4 / 110)
+    guard let display = CGVirtualDisplay(descriptor: descriptor), let settings = CGVirtualDisplaySettings(),
+          let native = CGVirtualDisplayMode(width: UInt32(config.width),
+                                            height: UInt32(config.height), refreshRate: config.refreshRate) else { return nil }
+    settings.hiDPI = config.hiDPI ? 1 : 0
+    if config.hiDPI {
+      guard let scaled = CGVirtualDisplayMode(width: UInt32(config.width / 2),
+                                             height: UInt32(config.height / 2), refreshRate: config.refreshRate) else { return nil }
+      settings.modes = [scaled, native]
+    } else {
+      settings.modes = [native]
+    }
+    guard display.applySettings(settings), display.displayID != 0 else { return nil }
+    return display
   }
 
   static func createVirtualDisplay(_ definition: DummyDefinition, name: String, serialNum: UInt32, hiDPI: Bool = true) -> CGVirtualDisplay? {

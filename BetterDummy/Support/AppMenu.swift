@@ -132,6 +132,8 @@ class AppMenu {
 
   func populateNewMenu() {
     self.emptyMenu(self.newMenu)
+    self.newMenu.addItem(NSMenuItem(title: "Custom Virtual Display…", action: #selector(app.createCustomDummy), keyEquivalent: ""))
+    self.newMenu.addItem(.separator())
     for key in DummyManager.dummyDefinitions.keys.sorted() {
       if let dummyDefinition = DummyManager.dummyDefinitions[key] {
         let item = NSMenuItem(title: "\(dummyDefinition.description)", action: #selector(app.createDummy(_:)), keyEquivalent: "")
@@ -191,7 +193,7 @@ class AppMenu {
       let hidpiHeaderItem = NSMenuItem()
       hidpiHeaderItem.attributedTitle = NSAttributedString(string: "HiDPI resolutions", attributes: attrs)
       resolutionMenu.addItem(hidpiHeaderItem)
-      for resolution in resolutions.sorted(by: { $0.0 < $1.0 }) where resolution.value.height >= 720 && resolution.value.hiDPI == true {
+      for resolution in resolutions.sorted(by: { $0.0 < $1.0 }) where (dummy.customConfiguration != nil || resolution.value.height >= 720) && resolution.value.hiDPI == true {
         resolutionMenu.addItem(self.checkmarkedMenuItem(checked: resolution.value.isActive, title: "\(resolution.value.width)x\(resolution.value.height)", tag: number * 256 * 256 + resolution.key, action: #selector(app.dummyResolution(_:)), radio: true))
       }
       if !prefs.bool(forKey: PrefKey.hideLowResolutionOption.rawValue) {
@@ -199,7 +201,7 @@ class AppMenu {
         let hidpiHeaderItem = NSMenuItem()
         hidpiHeaderItem.attributedTitle = NSAttributedString(string: "Low resolutions", attributes: attrs)
         resolutionMenu.addItem(hidpiHeaderItem)
-        for resolution in resolutions.sorted(by: { $0.0 < $1.0 }) where resolution.value.height >= 720 && resolution.value.hiDPI == false {
+        for resolution in resolutions.sorted(by: { $0.0 < $1.0 }) where (dummy.customConfiguration != nil || resolution.value.height >= 720) && resolution.value.hiDPI == false {
           resolutionMenu.addItem(self.checkmarkedMenuItem(checked: resolution.value.isActive, title: "\(resolution.value.width)x\(resolution.value.height) (low)", tag: number * 256 * 256 + resolution.key, action: #selector(app.dummyResolution(_:)), radio: true))
         }
       }

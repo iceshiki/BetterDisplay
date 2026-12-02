@@ -73,9 +73,12 @@ class Display: Equatable {
       currentDisplayMode.deallocate()
       displayModeDescription.deallocate()
     }
+    numberOfDisplayModes.initialize(to: 0)
+    currentDisplayMode.initialize(to: -1)
     CGSGetNumberOfDisplayModes(self.identifier, numberOfDisplayModes)
     CGSGetCurrentDisplayMode(self.identifier, currentDisplayMode)
-    for i in 0 ... numberOfDisplayModes.pointee - 1 {
+    guard numberOfDisplayModes.pointee > 0 else { return }
+    for i in 0 ..< numberOfDisplayModes.pointee {
       CGSGetDisplayModeDescriptionOfLength(self.identifier, i, displayModeDescription, displayModeLength)
       let resolution = Resolution(
         modeNumber: displayModeDescription.pointee.modeNumber,
@@ -100,15 +103,14 @@ class Display: Equatable {
 
   func changeResolution(resolutionItemNumber: Int32) {
     os_log("Changing resolution for display %{public}@ to %{public}@", type: .info, self.prefsId, "\(resolutionItemNumber)")
+    let previous = app.skipReconfiguration
     app.skipReconfiguration = true
-    let displayConfiguration = UnsafeMutablePointer<CGDisplayConfigRef?>.allocate(capacity: 1)
-    defer {
-      displayConfiguration.deallocate()
+    defer { app.skipReconfiguration = previous }
+    var config: CGDisplayConfigRef?
+    guard CGBeginDisplayConfiguration(&config) == .success, let config = config else { return }
+    CGSConfigureDisplayMode(config, identifier, resolutionItemNumber)
+    if CGCompleteDisplayConfiguration(config, .permanently) == .success {
+      updateResolutions()
     }
-    CGBeginDisplayConfiguration(displayConfiguration)
-    CGSConfigureDisplayMode(displayConfiguration.pointee, self.identifier, Int32(resolutionItemNumber))
-    CGCompleteDisplayConfiguration(displayConfiguration.pointee, CGConfigureOption.permanently)
-    self.updateResolutions()
-    app.skipReconfiguration = false
   }
 }

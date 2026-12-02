@@ -4,6 +4,8 @@
 //  Created by @waydabber
 //
 
+import Foundation
+
 struct DummyDefinition {
   let aspectWidth, aspectHeight, multiplierStep, minMultiplier, maxMultiplier: Int
   let refreshRates: [Double]
@@ -29,5 +31,28 @@ struct DummyDefinition {
     self.refreshRates = refreshRates
     self.description = description
     self.addSeparatorAfter = addSeparatorAfter
+  }
+}
+
+struct CustomDummyConfiguration: Codable {
+  let name: String
+  let width: Int
+  let height: Int
+  let refreshRate: Double
+  let hiDPI: Bool
+
+  var isValid: Bool {
+    return !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && name.count <= 64 &&
+      (640...16384).contains(width) && (480...16384).contains(height) &&
+      (24...240).contains(refreshRate) &&
+      (!hiDPI || (width.isMultiple(of: 2) && height.isMultiple(of: 2)))
+  }
+
+  var isAllowed: Bool {
+    isValid && (max(width, height) <= 8192 || prefs.bool(forKey: PrefKey.enable16K.rawValue))
+  }
+
+  var definition: DummyDefinition {
+    DummyDefinition(width, height, 1, 1, 1, [refreshRate], "\(width)×\(height)")
   }
 }
