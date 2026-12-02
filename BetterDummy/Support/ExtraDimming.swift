@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 
 private final class DimmingOverlay: NSPanel {
   init(screen: NSScreen) {
@@ -28,6 +29,12 @@ final class ExtraDimming: NSObject {
   private let slider = NSSlider(value: 0, minValue: 0, maxValue: Double(maximum), target: nil, action: nil)
   private let valueLabel = NSTextField(labelWithString: "0%")
   private var controls: NSWindow?
+  private let keyToggle = NSButton(checkboxWithTitle: "Use brightness keys (5% per press)", target: nil, action: nil)
+  private lazy var brightnessKeys = BrightnessKeys(canAdjust: { [weak self] in
+    self?.keyboardDisplay != nil
+  }, adjust: { [weak self] step in
+    self?.adjustFromKeyboard(by: step)
+  })
 
   var eligibleScreens: [NSScreen] {
     NSScreen.screens.filter { CGDisplayIsInMirrorSet($0.displayID) == 0 }
@@ -35,6 +42,66 @@ final class ExtraDimming: NSObject {
 
   private var selectedDisplay: CGDirectDisplayID? {
     displayPicker.selectedItem?.representedObject as? CGDirectDisplayID
+  }
+
+  private var keyboardDisplay: CGDirectDisplayID? {
+    if controls?.isKeyWindow == true, let display = selectedDisplay { return display }
+    let screens = eligibleScreens
+    return (screens.first { CGDisplayIsBuiltin($0.displayID) != 0 } ?? screens.first)?.displayID
+  }
+
+  func restoreBrightnessKeys() {
+    if prefs.bool(forKey: PrefKey.useBrightnessKeys.rawValue) {
+      _ = brightnessKeys.start()
+    }
+  }
+
+  func disableBrightnessKeys() {
+    brightnessKeys.stop()
+    prefs.removeObject(forKey: PrefKey.useBrightnessKeys.rawValue)
+    keyToggle.state = .off
+  }
+
+  @objc private func toggleBrightnessKeys() {
+    guard keyToggle.state == .on else {
+      disableBrightnessKeys()
+      return
+    }
+    if brightnessKeys.start() {
+      prefs.set(true, forKey: PrefKey.useBrightnessKeys.rawValue)
+      return
+    }
+    keyToggle.state = .off
+    let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+    let trusted = AXIsProcessTrustedWithOptions(options)
+    let alert = NSAlert()
+    alert.messageText = "Brightness keys are unavailable"
+    alert.informativeText = trusted
+      ? "macOS did not allow access to the brightness keys. Try enabling this option again."
+      : "Allow BetterDummy in System Settings under Privacy & Security → Accessibility, then enable this option again."
+    if let controls = controls {
+      alert.beginSheetModal(for: controls)
+    }
+  }
+
+  private func adjustFromKeyboard(by step: Int) {
+    guard let display = keyboardDisplay else { return }
+    let native = NativeBrightness.value(for: display)
+    let amount = levels[display, default: 0]
+    if let native = native {
+      let position = amount > 0 ? -amount : NativeBrightness.position(for: native)
+      setCombinedBrightness(position + step, native: native, for: display)
+    } else {
+      setDimming(amount - step, for: display)
+    }
+    if display == selectedDisplay { updateSlider() }
+  }
+
+  private func setCombinedBrightness(_ position: Int, native: Double, for display: CGDirectDisplayID) {
+    let desired = NativeBrightness.brightness(for: position)
+    // Apply the backlight before changing the overlay so a rejected write preserves the current setting.
+    guard abs(desired - native) < 0.001 || NativeBrightness.set(desired, for: display) else { return }
+    setDimming(-max(-Self.maximum, position), for: display)
   }
 
   func setDimming(_ amount: Int, for display: CGDirectDisplayID) {
@@ -83,7 +150,7 @@ final class ExtraDimming: NSObject {
 
   @objc func showControls(_: Any?) {
     if controls == nil {
-      let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 370, height: 145),
+      let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 370, height: 168),
                            styleMask: [.titled, .closable], backing: .buffered, defer: false)
       window.title = "Extra Dimming"
       window.isReleasedWhenClosed = false
@@ -95,13 +162,14 @@ final class ExtraDimming: NSObject {
       slider.target = self
       slider.action = #selector(sliderChanged)
       slider.isContinuous = true
-      slider.setAccessibilityLabel("Extra dimming")
+      keyToggle.target = self
+      keyToggle.action = #selector(toggleBrightnessKeys)
 
       let sliderRow = NSStackView(views: [slider, valueLabel])
       sliderRow.spacing = 10
-      valueLabel.widthAnchor.constraint(equalToConstant: 38).isActive = true
+      valueLabel.widthAnchor.constraint(equalToConstant: 130).isActive = true
       let resetButton = NSButton(title: "Reset All", target: self, action: #selector(resetAllFromControl))
-      let stack = NSStackView(views: [displayPicker, sliderRow, resetButton])
+      let stack = NSStackView(views: [displayPicker, sliderRow, keyToggle, resetButton])
       stack.orientation = .vertical
       stack.alignment = .leading
       stack.spacing = 12
@@ -121,6 +189,7 @@ final class ExtraDimming: NSObject {
     }
 
     updateDisplayPicker(eligibleScreens)
+    keyToggle.state = brightnessKeys.isEnabled ? .on : .off
     if #available(macOS 14, *) {
       NSApp.activate()
     } else {
@@ -149,13 +218,30 @@ final class ExtraDimming: NSObject {
   @objc private func updateSlider() {
     slider.isEnabled = selectedDisplay != nil
     let level = selectedDisplay.flatMap { levels[$0] } ?? 0
-    slider.integerValue = level
-    valueLabel.stringValue = "\(level)%"
+    if let native = selectedDisplay.flatMap(NativeBrightness.value(for:)) {
+      slider.minValue = -Double(Self.maximum)
+      slider.maxValue = Double(NativeBrightness.hardwareSpan)
+      slider.setAccessibilityLabel("Brightness")
+      slider.integerValue = level > 0 ? -level : NativeBrightness.position(for: native)
+      valueLabel.stringValue = level > 0 ? "\(level)% extra dimming" : "\(Int((native * 100).rounded()))% backlight"
+    } else {
+      slider.minValue = -Double(Self.maximum)
+      slider.maxValue = 0
+      slider.setAccessibilityLabel("Extra dimming")
+      slider.integerValue = -level
+      valueLabel.stringValue = "\(level)% extra dimming"
+    }
   }
 
   @objc private func sliderChanged() {
     if let id = selectedDisplay {
-      setDimming(slider.integerValue, for: id)
+      if slider.maxValue > 0 {
+        if let native = NativeBrightness.value(for: id) {
+          setCombinedBrightness(slider.integerValue, native: native, for: id)
+        }
+      } else {
+        setDimming(-slider.integerValue, for: id)
+      }
     }
     updateSlider()
   }

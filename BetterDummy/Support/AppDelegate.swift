@@ -27,6 +27,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     DummyManager.updateDummyDefinitions()
     self.menu.setupMenu()
     self.setDefaultPrefs()
+    extraDimming.restoreBrightnessKeys()
     DummyManager.restoreDummiesFromPrefs()
     self.updaterController?.startUpdater()
     self.displayReconfiguration(force: true)
@@ -368,6 +369,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     alert.addButton(withTitle: "Reset")
     if alert.runModal() == .alertSecondButtonReturn {
       extraDimming.resetAll()
+      extraDimming.disableBrightnessKeys()
       DummyManager.discardAllDummies()
       DummyManager.dummyCounter = 0
       os_log("Cleared dummies.", type: .info)

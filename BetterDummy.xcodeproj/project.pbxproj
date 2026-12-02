@@ -18,6 +18,8 @@
 		AA162C26272C3B5B003CFC89 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = AA162C25272C3B5B003CFC89 /* LICENSE */; };
 		AA162C2A272C5306003CFC89 /* AppMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA162C29272C5306003CFC89 /* AppMenu.swift */; };
 		B410F4C7B78849239D1D29CD /* ExtraDimming.swift in Sources */ = {isa = PBXBuildFile; fileRef = B410F4C7B78849239D1D29CE /* ExtraDimming.swift */; };
+		B410F4C7B78849239D1D294D /* BrightnessKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = B410F4C7B78849239D1D294E /* BrightnessKeys.swift */; };
+		B410F4C7B78849239D1D293D /* NativeBrightness.swift in Sources */ = {isa = PBXBuildFile; fileRef = B410F4C7B78849239D1D293E /* NativeBrightness.swift */; };
 		AA162C2D272C63DC003CFC89 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = AA162C2C272C63DC003CFC89 /* Sparkle */; };
 		AA162C2F272C69F5003CFC89 /* UpdaterDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA162C2E272C69F5003CFC89 /* UpdaterDelegate.swift */; };
 		AA162C31272C73D8003CFC89 /* appcast.xml in Resources */ = {isa = PBXBuildFile; fileRef = AA162C30272C73D8003CFC89 /* appcast.xml */; };
@@ -63,6 +65,8 @@
 		AA162C25272C3B5B003CFC89 /* LICENSE */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
 		AA162C29272C5306003CFC89 /* AppMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppMenu.swift; sourceTree = "<group>"; };
 		B410F4C7B78849239D1D29CE /* ExtraDimming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtraDimming.swift; sourceTree = "<group>"; };
+		B410F4C7B78849239D1D294E /* BrightnessKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrightnessKeys.swift; sourceTree = "<group>"; };
+		B410F4C7B78849239D1D293E /* NativeBrightness.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NativeBrightness.swift; sourceTree = "<group>"; };
 		AA162C2E272C69F5003CFC89 /* UpdaterDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdaterDelegate.swift; sourceTree = "<group>"; };
 		AA162C30272C73D8003CFC89 /* appcast.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = appcast.xml; sourceTree = "<group>"; };
 		AA1DBA87276A5C6F009834B1 /* CoreDisplay.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreDisplay.framework; path = System/Library/Frameworks/CoreDisplay.framework; sourceTree = SDKROOT; };
@@ -176,6 +180,8 @@
 				AA59EAB027288E4E00B7C833 /* AppDelegate.swift */,
 				AA162C29272C5306003CFC89 /* AppMenu.swift */,
 				B410F4C7B78849239D1D29CE /* ExtraDimming.swift */,
+				B410F4C7B78849239D1D294E /* BrightnessKeys.swift */,
+				B410F4C7B78849239D1D293E /* NativeBrightness.swift */,
 				AACBDF4727308B060087638C /* DisplayManager.swift */,
 				AA457C6C2736FBDA002018C1 /* DummyManager.swift */,
 				AA162C2E272C69F5003CFC89 /* UpdaterDelegate.swift */,
@@ -421,6 +427,8 @@
 				AA59EAB127288E4E00B7C833 /* AppDelegate.swift in Sources */,
 				AA162C2A272C5306003CFC89 /* AppMenu.swift in Sources */,
 				B410F4C7B78849239D1D29CD /* ExtraDimming.swift in Sources */,
+				B410F4C7B78849239D1D294D /* BrightnessKeys.swift in Sources */,
+				B410F4C7B78849239D1D293D /* NativeBrightness.swift in Sources */,
 				AA457C642736E1B2002018C1 /* NSScreen+Extension.swift in Sources */,
 				AA964A8C2729C67F0064F7C7 /* PrefKey.swift in Sources */,
 				AACBDF4827308B060087638C /* DisplayManager.swift in Sources */,

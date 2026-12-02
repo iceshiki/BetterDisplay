@@ -20,6 +20,7 @@ enum PrefKey: String {
   case hideMenuIcon
   case reconnectAfterSleep
   case disableTempSleep
+  case useBrightnessKeys
   case SUEnableAutomaticChecks
   case isBetaChannel
   case enable16K
