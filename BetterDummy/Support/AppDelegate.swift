@@ -13,8 +13,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
   var isSleep: Bool = false
   var reconfigureID: Int = 0
   var skipReconfiguration = false
-  let updaterController = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: UpdaterDelegate(), userDriverDelegate: nil)
+  let updaterController: SPUStandardUpdaterController? = {
+    guard Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil else { return nil }
+    return SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: UpdaterDelegate(), userDriverDelegate: nil)
+  }()
   let menu = AppMenu()
+  let extraDimming = ExtraDimming()
 
   // MARK: *** Setup app
 
@@ -24,13 +28,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     self.menu.setupMenu()
     self.setDefaultPrefs()
     DummyManager.restoreDummiesFromPrefs()
-    self.updaterController.startUpdater()
+    self.updaterController?.startUpdater()
     self.displayReconfiguration(force: true)
 
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(self.sleepNotification), name: NSWorkspace.screensDidSleepNotification, object: nil)
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(self.sleepNotification), name: NSWorkspace.willSleepNotification, object: nil)
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(self.wakeNotification), name: NSWorkspace.screensDidWakeNotification, object: nil)
     NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(self.wakeNotification), name: NSWorkspace.didWakeNotification, object: nil)
+    NotificationCenter.default.addObserver(extraDimming, selector: #selector(ExtraDimming.screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
     CGDisplayRegisterReconfigurationCallback({ _, _, _ in app.displayReconfiguration() }, nil)
   }
 
@@ -362,6 +367,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     alert.addButton(withTitle: "Cancel")
     alert.addButton(withTitle: "Reset")
     if alert.runModal() == .alertSecondButtonReturn {
+      extraDimming.resetAll()
       DummyManager.discardAllDummies()
       DummyManager.dummyCounter = 0
       os_log("Cleared dummies.", type: .info)
@@ -491,6 +497,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     DummyManager.sleepTempVirtualDisplay = nil
     os_log("Wake intercepted, removed temporary display if present.", type: .info)
     self.isSleep = false
+    extraDimming.screensChanged()
     if prefs.bool(forKey: PrefKey.reconnectAfterSleep.rawValue) {
       DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
         if !self.isSleep {

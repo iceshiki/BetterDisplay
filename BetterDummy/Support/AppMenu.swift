@@ -39,6 +39,13 @@ class AppMenu {
 
   func populateAppMenu() {
     self.emptyMenu(self.appMenu)
+    let dimming = NSMenuItem(title: "Extra Dimming…", action: #selector(ExtraDimming.showControls(_:)), keyEquivalent: "")
+    dimming.target = app.extraDimming
+    self.appMenu.addItem(dimming)
+    let resetDimming = NSMenuItem(title: "Reset Extra Dimming", action: #selector(ExtraDimming.resetAllFromControl(_:)), keyEquivalent: "")
+    resetDimming.target = app.extraDimming
+    self.appMenu.addItem(resetDimming)
+    self.appMenu.addItem(NSMenuItem.separator())
     var first = true
     for key in DummyManager.definedDummies.keys.sorted(by: <) {
       if let dummy = DummyManager.getDummyByNumber(key) {
@@ -64,9 +71,11 @@ class AppMenu {
     let settingsSubmenu = NSMenuItem(title: "Settings", action: nil, keyEquivalent: "")
     settingsSubmenu.submenu = self.settingsMenu
     self.appMenu.addItem(settingsSubmenu)
-    let updateItem = NSMenuItem(title: "Check for updates...", action: #selector(app.updaterController.checkForUpdates(_:)), keyEquivalent: "")
-    updateItem.target = app.updaterController
-    self.appMenu.addItem(updateItem)
+    if let updater = app.updaterController {
+      let updateItem = NSMenuItem(title: "Check for updates...", action: #selector(updater.checkForUpdates(_:)), keyEquivalent: "")
+      updateItem.target = updater
+      self.appMenu.addItem(updateItem)
+    }
     self.appMenu.addItem(NSMenuItem(title: "Donate...", action: #selector(app.donate(_:)), keyEquivalent: ""))
     self.appMenu.addItem(NSMenuItem.separator())
     self.appMenu.addItem(NSMenuItem(title: "Quit BetterDummy", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
@@ -82,7 +91,9 @@ class AppMenu {
     self.settingsMenu.addItem(generalHeaderItem)
 
     self.settingsMenu.addItem(self.checkmarkedMenuItem(checked: app.getStartAtLogin(), title: "Start at login", action: #selector(app.startAtLogin)))
-    self.settingsMenu.addItem(self.checkmarkedMenuItem(checked: prefs.bool(forKey: PrefKey.SUEnableAutomaticChecks.rawValue), title: "Automatically check for updates", action: #selector(app.SUEnableAutomaticChecks)))
+    if app.updaterController != nil {
+      self.settingsMenu.addItem(self.checkmarkedMenuItem(checked: prefs.bool(forKey: PrefKey.SUEnableAutomaticChecks.rawValue), title: "Automatically check for updates", action: #selector(app.SUEnableAutomaticChecks)))
+    }
     self.settingsMenu.addItem(self.checkmarkedMenuItem(checked: prefs.bool(forKey: PrefKey.hideMenuIcon.rawValue), title: "Hide menu icon", action: #selector(app.hideMenuIcon)))
 
     // ---
