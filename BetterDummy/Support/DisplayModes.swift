@@ -125,8 +125,8 @@ enum DisplayModes {
 
 final class DisplayModeMenu: NSObject, NSMenuDelegate {
   private struct Preview {
-    let original: [DisplayModes.State]
-    let applied: [DisplayModes.State]
+    let keep: () -> CGError?
+    let revert: () -> CGError?
   }
 
   let menu = NSMenu()
@@ -219,10 +219,23 @@ final class DisplayModeMenu: NSObject, NSMenuDelegate {
       return
     }
 
-    preview = Preview(original: original, applied: applied)
-    if let display = requested.first(where: { $0.origin?.isMain == true })?.display ?? requested.first?.display {
-      showConfirmation(for: display, title: title)
-    }
+    let display = requested.first(where: { $0.origin?.isMain == true })?.display ?? requested[0].display
+    trackPreview(for: display, title: title, keep: { [weak self] in
+      guard let self = self, self.matchesTopology(applied), applied.allSatisfy(self.isPreviewActive) else { return nil }
+      return DisplayModes.apply(applied, scope: .permanently)
+    }, revert: { [weak self] in
+      guard let self = self else { return nil }
+      let restore = zip(original, applied).compactMap { original, applied in
+        self.isPreviewActive(applied) ? original : nil
+      }
+      return restore.isEmpty ? nil : DisplayModes.apply(restore, scope: .forAppOnly)
+    })
+  }
+
+  func trackPreview(for display: CGDirectDisplayID, title: String,
+                    keep: @escaping () -> CGError?, revert: @escaping () -> CGError?) {
+    preview = Preview(keep: keep, revert: revert)
+    showConfirmation(for: display, title: title)
     let timer = Timer(timeInterval: 15, repeats: false) { [weak self] _ in self?.revertPreview() }
     RunLoop.main.add(timer, forMode: .common)
     timeout = timer
@@ -270,25 +283,19 @@ final class DisplayModeMenu: NSObject, NSMenuDelegate {
 
   @objc private func keepPreview() {
     guard let preview = preview else { return }
-    guard matchesTopology(preview.applied), preview.applied.allSatisfy(isPreviewActive) else { revertPreview(); return }
-    let result = DisplayModes.apply(preview.applied, scope: .permanently)
+    guard let result = preview.keep() else { revertPreview(); return }
     if result == .success {
       finishPreview()
     } else {
       revertPreview()
-      showError("macOS could not save this display mode (\(result.rawValue)).")
+      showError("macOS could not save the display configuration (\(result.rawValue)).")
     }
   }
 
   @objc func revertPreview() {
     guard let preview = preview else { return }
     finishPreview()
-    let restore = zip(preview.original, preview.applied).compactMap { original, applied in
-      isPreviewActive(applied) ? original : nil
-    }
-    guard !restore.isEmpty else { return }
-    let result = DisplayModes.apply(restore, scope: .forAppOnly)
-    if result != .success {
+    if let result = preview.revert(), result != .success {
       showError("macOS could not restore the previous display configuration (\(result.rawValue)).")
     }
   }

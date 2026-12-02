@@ -263,6 +263,9 @@ class AppMenu {
     if dummy.isConnected, let resolutionSubmenuItem = self.getResolutionSubmenuItem(dummy, number) {
       self.appMenu.addItem(resolutionSubmenuItem)
     }
+    if dummy.isConnected, let mirror = app.virtualMirroring.submenu(for: dummy) {
+      self.appMenu.addItem(mirror)
+    }
     self.appMenu.addItem(self.checkmarkedMenuItem(checked: dummy.isConnected, title: "Connected\(dummy.hasAssociatedDisplay() ? " (automatic)" : "")", tag: number, action: #selector(app.connectDisconnectDummy)))
     let deleteItem = NSMenuItem(title: "Discard dummy", action: #selector(app.discardDummy(_:)), keyEquivalent: "")
     deleteItem.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "icon")
