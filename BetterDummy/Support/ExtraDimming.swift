@@ -31,6 +31,7 @@ final class ExtraDimming: NSObject {
   private var ddcWrites: [CGDirectDisplayID: DispatchWorkItem] = [:]
   private var ddcTopology = 0
   private var ddcDiscovery: DispatchWorkItem?
+  private lazy var ddcControls = DDCControls(queue: ddcQueue)
 
   private let displayPicker = NSPopUpButton()
   private let slider = NSSlider(value: 0, minValue: 0, maxValue: Double(maximum), target: nil, action: nil)
@@ -98,8 +99,8 @@ final class ExtraDimming: NSObject {
     if let native = native {
       let position = amount > 0 ? -amount : NativeBrightness.position(for: native)
       setCombinedBrightness(position + step, native: native, for: display)
-    } else if let endpoint = ddcEndpoints[display] {
-      let position = ddcTargets[display] ?? (amount > 0 ? -amount : ddcPositions[display] ?? endpoint.value.percent)
+    } else if let value = ddcEndpoints[display]?.value {
+      let position = ddcTargets[display] ?? (amount > 0 ? -amount : ddcPositions[display] ?? value.percent)
       setDDCBrightness(position + step, for: display)
     } else {
       setDimming(amount - step, for: display)
@@ -120,12 +121,13 @@ final class ExtraDimming: NSObject {
     ddcDiscovery?.cancel()
     ddcDiscovery = nil
     ddcEndpoints.removeAll()
+    ddcControls.update(display: nil, endpoint: nil)
     ddcTargets.removeAll()
     ddcPositions.removeAll()
     ddcWrites.values.forEach { $0.cancel() }
     ddcWrites.removeAll()
 
-    let targets = Set(screens.map(\.displayID).filter { CGDisplayIsBuiltin($0) == 0 && NativeBrightness.value(for: $0) == nil })
+    let targets = Set(screens.map(\.displayID).filter { CGDisplayIsBuiltin($0) == 0 })
     guard !targets.isEmpty else { return }
     let work = DispatchWorkItem { [weak self] in
       let endpoints = DDCBrightness.discover(targets: targets)
@@ -147,9 +149,9 @@ final class ExtraDimming: NSObject {
 
   private func applyDDCTarget(for display: CGDirectDisplayID) {
     guard ddcWrites[display] == nil, let target = ddcTargets[display],
-          let endpoint = ddcEndpoints[display] else { return }
-    let raw = endpoint.value.rawValue(at: target)
-    if raw == endpoint.value.current {
+          let endpoint = ddcEndpoints[display], let value = endpoint.value else { return }
+    let raw = value.rawValue(at: target, minimum: 1)
+    if raw == value.current {
       ddcTargets.removeValue(forKey: display)
       ddcPositions[display] = max(0, target)
       setDimming(-target, for: display)
@@ -163,10 +165,10 @@ final class ExtraDimming: NSObject {
         guard let self = self, self.ddcTopology == topology else { return }
         self.ddcWrites.removeValue(forKey: display)
         if success {
-          self.ddcEndpoints[display]?.value = .init(current: raw, maximum: endpoint.value.maximum)
+          self.ddcEndpoints[display]?.value = .init(current: raw, maximum: value.maximum)
           self.applyDDCTarget(for: display)
         } else {
-          self.ddcEndpoints.removeValue(forKey: display)
+          self.ddcEndpoints[display]?.value = nil
           self.ddcTargets.removeValue(forKey: display)
           self.ddcPositions.removeValue(forKey: display)
         }
@@ -226,7 +228,7 @@ final class ExtraDimming: NSObject {
 
   @objc func showControls(_: Any?) {
     if controls == nil {
-      let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 370, height: 168),
+      let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 395, height: 168),
                            styleMask: [.titled, .closable], backing: .buffered, defer: false)
       window.title = "Extra Dimming"
       window.isReleasedWhenClosed = false
@@ -245,7 +247,7 @@ final class ExtraDimming: NSObject {
       sliderRow.spacing = 10
       valueLabel.widthAnchor.constraint(equalToConstant: 130).isActive = true
       let resetButton = NSButton(title: "Reset All", target: self, action: #selector(resetAllFromControl))
-      let stack = NSStackView(views: [displayPicker, sliderRow, keyToggle, resetButton])
+      let stack = NSStackView(views: [displayPicker, sliderRow, ddcControls.view, keyToggle, resetButton])
       stack.orientation = .vertical
       stack.alignment = .leading
       stack.spacing = 12
@@ -257,7 +259,8 @@ final class ExtraDimming: NSObject {
           stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
           stack.topAnchor.constraint(equalTo: content.topAnchor, constant: 16),
           displayPicker.widthAnchor.constraint(equalTo: stack.widthAnchor),
-          sliderRow.widthAnchor.constraint(equalTo: stack.widthAnchor)
+          sliderRow.widthAnchor.constraint(equalTo: stack.widthAnchor),
+          ddcControls.view.widthAnchor.constraint(equalTo: stack.widthAnchor)
         ])
       }
       window.center()
@@ -265,8 +268,11 @@ final class ExtraDimming: NSObject {
     }
 
     let screens = eligibleScreens
-    if ddcDiscovery == nil && ddcEndpoints.isEmpty && controls?.isVisible == false {
-      refreshDDC(for: screens)
+    if controls?.isVisible == false {
+      ddcControls.update(display: nil, endpoint: nil)
+      if ddcDiscovery == nil && ddcEndpoints.isEmpty {
+        refreshDDC(for: screens)
+      }
     }
     updateDisplayPicker(screens)
     keyToggle.state = brightnessKeys.isEnabled ? .on : .off
@@ -298,17 +304,25 @@ final class ExtraDimming: NSObject {
   @objc private func updateSlider() {
     slider.isEnabled = selectedDisplay != nil
     let level = selectedDisplay.flatMap { levels[$0] } ?? 0
+    let endpoint = selectedDisplay.flatMap { ddcEndpoints[$0] }
+    ddcControls.update(display: selectedDisplay, endpoint: endpoint)
+    if let window = controls, let content = window.contentView {
+      let height: CGFloat = endpoint == nil ? 168 : 300
+      if content.frame.height != height {
+        window.setContentSize(NSSize(width: content.frame.width, height: height))
+      }
+    }
     if let native = selectedDisplay.flatMap(NativeBrightness.value(for:)) {
       slider.minValue = -Double(Self.maximum)
       slider.maxValue = Double(NativeBrightness.hardwareSpan)
       slider.setAccessibilityLabel("Brightness")
       slider.integerValue = level > 0 ? -level : NativeBrightness.position(for: native)
       valueLabel.stringValue = level > 0 ? "\(level)% extra dimming" : "\(Int((native * 100).rounded()))% backlight"
-    } else if let id = selectedDisplay, let endpoint = ddcEndpoints[id] {
+    } else if let id = selectedDisplay, let value = endpoint?.value {
       slider.minValue = -Double(Self.maximum)
       slider.maxValue = 100
       slider.setAccessibilityLabel("DDC brightness")
-      let position = ddcTargets[id] ?? (level > 0 ? -level : ddcPositions[id] ?? endpoint.value.percent)
+      let position = ddcTargets[id] ?? (level > 0 ? -level : ddcPositions[id] ?? value.percent)
       slider.integerValue = position
       valueLabel.stringValue = position < 0 ? "\(-position)% extra dimming" : "\(position)% DDC backlight"
     } else {
@@ -324,7 +338,7 @@ final class ExtraDimming: NSObject {
     if let id = selectedDisplay {
       if let native = NativeBrightness.value(for: id) {
         setCombinedBrightness(slider.integerValue, native: native, for: id)
-      } else if ddcEndpoints[id] != nil {
+      } else if ddcEndpoints[id]?.value != nil {
         setDDCBrightness(slider.integerValue, for: id)
       } else {
         setDimming(-slider.integerValue, for: id)

@@ -32,13 +32,15 @@ This branch is to hold the source code for BetterDummy OpenSource Edition.
 
 勾选 **Use brightness keys (5% per press)** 并在 macOS 辅助功能中授权后，每次按实体亮度键调整 5 个百分点，范围端点会截断。控制窗口获得焦点时，亮度键调整选中的屏幕。其他时候优先调整内建屏，没有内建屏时调整主屏。
 
+选择支持 DDC/CI 的外屏后，面板会显示该设备报告支持的 **Contrast**（对比度）和 **Monitor volume**（显示器音量）。对于支持读取当前输入并提供输入源列表的设备，可选择 **Input**，然后点击 **Switch Input** 切换。显示器音量对应显示器的扬声器或音频输出。
+
 使用 Xcode 打开 `BetterDummy.xcodeproj` 并构建 `BetterDummy`。项目使用独立的应用标识，首次构建可使用本机签名配置。社区版当前没有更新源。
 
-在仓库中运行以下命令可验证 DDC/CI 报文和通道匹配。
+在仓库中运行以下命令可验证 DDC/CI 报文、输入源列表和通道匹配。
 
 ```sh
 xcrun swiftc BetterDummy/Support/DDCBrightness.swift Tests/DDCBrightnessChecks.swift -o /tmp/betterdummy-ddc-checks
 /tmp/betterdummy-ddc-checks
 ```
 
-额外调暗百分比表示黑色遮罩的不透明度，复原遮罩时保留背光档位。菜单栏等系统界面可能位于遮罩上方。当前支持独立桌面，额外调暗量在当前运行期间保留。原生背光使用 macOS 的 DisplayServices 接口。DDC/CI 要求显示器和接口支持该协议，并在显示器菜单中启用。应用按 EDID 匹配设备，通道不明确或通讯失败时使用软件调暗。外屏硬件读写仍待连接设备实测。协议和匹配参考 [m1ddc](https://github.com/waydabber/m1ddc/tree/9d75fb6)。
+额外调暗百分比表示黑色遮罩的不透明度，复原遮罩时保留背光档位。菜单栏等系统界面可能位于遮罩上方。当前支持独立桌面，额外调暗量在当前运行期间保留。原生背光使用 macOS 的 DisplayServices 接口。DDC/CI 要求显示器和接口支持该协议，并在显示器菜单中启用。应用按 EDID 匹配设备，通道不明确或通讯失败时使用软件调暗。切到没有信号的输入后，可用显示器的实体按键切回。外屏硬件读写仍待连接设备实测。协议和匹配参考 [m1ddc](https://github.com/waydabber/m1ddc/tree/9d75fb6)。

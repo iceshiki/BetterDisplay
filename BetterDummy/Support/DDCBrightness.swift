@@ -16,6 +16,20 @@ private func writeI2C(_ service: CFTypeRef, _ address: UInt32, _ offset: UInt32,
 #endif
 
 enum DDCBrightness {
+  enum Feature: UInt8 {
+    case brightness = 0x10
+    case contrast = 0x12
+    case volume = 0x62
+    case input = 0x60
+  }
+
+  struct Controls {
+    let contrast: Value?
+    let volume: Value?
+    let input: Value?
+    let inputs: [UInt16]
+  }
+
   struct Identity: Equatable {
     let vendor: UInt32
     let model: UInt32
@@ -40,29 +54,47 @@ enum DDCBrightness {
     let current: UInt16
     let maximum: UInt16
 
-    var percent: Int { Int((Double(current) * 100 / Double(maximum)).rounded()) }
+    var percent: Int { maximum == 0 ? 0 : Int((Double(current) * 100 / Double(maximum)).rounded()) }
 
-    func rawValue(at position: Int) -> UInt16 {
-      // Keep one nonzero hardware step beneath the software range.
-      max(1, UInt16((Double(maximum) * Double(min(max(position, 0), 100)) / 100).rounded()))
+    func rawValue(at position: Int, minimum: UInt16 = 0) -> UInt16 {
+      max(minimum, UInt16((Double(maximum) * Double(min(max(position, 0), 100)) / 100).rounded()))
     }
   }
 
   struct Endpoint {
     fileprivate let avService: CFTypeRef
     fileprivate let identity: Identity
-    var value: Value
+    var value: Value?
 
-    func write(_ rawValue: UInt16, to display: CGDirectDisplayID) -> Bool {
+    func controls(for display: CGDirectDisplayID) -> Controls? {
       #if arch(arm64)
-      guard CGDisplayIsActive(display) != 0, CGDisplayIsInMirrorSet(display) == 0,
-            Identity(display: display) == identity,
-            DDCBrightness.readIdentity(avService) == identity else { return false }
-      return DDCBrightness.send(DDCBrightness.brightnessPacket(value: rawValue), to: avService)
+      guard isCurrent(display) else { return nil }
+      let contrast = DDCBrightness.read(.contrast, from: avService)
+      let volume = DDCBrightness.read(.volume, from: avService)
+      let input = DDCBrightness.read(.input, from: avService)
+      let inputs = input == nil ? [] : DDCBrightness.readInputs(from: avService)
+      return Controls(contrast: contrast, volume: volume, input: input, inputs: inputs)
+      #else
+      return nil
+      #endif
+    }
+
+    func write(_ rawValue: UInt16, to display: CGDirectDisplayID, feature: Feature = .brightness) -> Bool {
+      #if arch(arm64)
+      guard isCurrent(display) else { return false }
+      let packet = DDCBrightness.featurePacket(feature, value: rawValue)
+      return DDCBrightness.send(packet, to: avService, copies: feature == .input ? 1 : 2)
       #else
       return false
       #endif
     }
+
+    #if arch(arm64)
+    private func isCurrent(_ display: CGDirectDisplayID) -> Bool {
+      CGDisplayIsActive(display) != 0 && CGDisplayIsInMirrorSet(display) == 0 &&
+        Identity(display: display) == identity && DDCBrightness.readIdentity(avService) == identity
+    }
+    #endif
   }
 
   static func matchingChannel(for display: Int, displays: [Identity], channels: [Identity]) -> Int? {
@@ -72,22 +104,22 @@ enum DDCBrightness {
     return matches.count == 1 ? matches.first : nil
   }
 
-  static func brightnessPacket(value: UInt16? = nil) -> [UInt8] {
+  static func featurePacket(_ feature: Feature, value: UInt16? = nil) -> [UInt8] {
     let payload: [UInt8]
     if let value = value {
-      payload = [0x84, 0x03, 0x10, UInt8(value >> 8), UInt8(truncatingIfNeeded: value)]
+      payload = [0x84, 0x03, feature.rawValue, UInt8(value >> 8), UInt8(truncatingIfNeeded: value)]
     } else {
-      payload = [0x82, 0x01, 0x10]
+      payload = [0x82, 0x01, feature.rawValue]
     }
     return payload + [payload.reduce(0x6e ^ 0x51, ^)]
   }
 
-  static func brightnessReply(_ bytes: [UInt8]) -> Value? {
-    guard bytes.count >= 11, bytes.prefix(5).elementsEqual([0x6e, 0x88, 0x02, 0x00, 0x10]),
+  static func featureReply(_ bytes: [UInt8], for feature: Feature) -> Value? {
+    guard bytes.count >= 11, bytes.prefix(5).elementsEqual([0x6e, 0x88, 0x02, 0x00, feature.rawValue]),
           bytes.prefix(11).reduce(0x50, ^) == 0 else { return nil }
     let maximum = UInt16(bytes[6]) << 8 | UInt16(bytes[7])
     let current = UInt16(bytes[8]) << 8 | UInt16(bytes[9])
-    guard maximum > 0, current <= maximum else { return nil }
+    guard feature == .input ? current != 0 : (maximum > 0 && current <= maximum) else { return nil }
     return Value(current: current, maximum: maximum)
   }
 
@@ -118,11 +150,7 @@ enum DDCBrightness {
     for (index, display) in externalDisplays.enumerated() where targets.contains(display) {
       guard let match = matchingChannel(for: index, displays: displayIDs, channels: channelIDs) else { continue }
       let channel = channels[match]
-      guard send(brightnessPacket(), to: channel.service) else { continue }
-      Thread.sleep(forTimeInterval: 0.06)
-      var reply = [UInt8](repeating: 0, count: 12)
-      guard readI2C(channel.service, 0x37, 0x51, &reply, UInt32(reply.count)) == kIOReturnSuccess,
-            let value = brightnessReply(reply) else { continue }
+      let value = read(.brightness, from: channel.service)
       endpoints[display] = Endpoint(avService: channel.service, identity: channel.identity, value: value)
     }
     return endpoints
@@ -131,15 +159,99 @@ enum DDCBrightness {
     #endif
   }
 
+  static func capabilitiesRequest(offset: Int) -> [UInt8] {
+    let payload: [UInt8] = [0x83, 0xf3, UInt8(offset >> 8), UInt8(truncatingIfNeeded: offset)]
+    return payload + [payload.reduce(0x6e ^ 0x51, ^)]
+  }
+
+  static func capabilitiesChunk(_ reply: [UInt8], offset: Int) -> [UInt8]? {
+    guard reply.count >= 6, reply[0] == 0x6e, reply[1] & 0x80 != 0, reply[2] == 0xe3,
+          (Int(reply[3]) << 8 | Int(reply[4])) == offset else { return nil }
+    let end = Int(reply[1] & 0x7f) + 2
+    guard (5...37).contains(end), reply.count > end, reply.prefix(end + 1).reduce(0x50, ^) == 0 else { return nil }
+    return Array(reply[5..<end])
+  }
+
+  static func advertisedInputs(in text: String) -> [UInt16] {
+    guard let marker = text.range(of: #"(?i)(?<![a-z0-9])vcp\s*\("#, options: .regularExpression) else { return [] }
+    var depth = 1
+    var code = ""
+    var startsToken = false
+    var inputList: String?
+    for character in text[marker.upperBound...] {
+      if character == "(" {
+        if depth == 1, code.suffix(2) == "60", code.allSatisfy(\.isHexDigit) {
+          inputList = ""
+        } else if inputList != nil { return [] }
+        depth += 1
+      } else if character == ")" {
+        if let inputList = inputList {
+          var seen = Set<UInt16>()
+          var inputs: [UInt16] = []
+          for word in inputList.split(whereSeparator: \.isWhitespace) {
+            guard word.count.isMultiple(of: 2) else { return [] }
+            let digits = Array(word)
+            for index in stride(from: 0, to: digits.count, by: 2) {
+              guard let value = UInt16(String(digits[index...index + 1]), radix: 16) else { return [] }
+              if value != 0, seen.insert(value).inserted { inputs.append(value) }
+            }
+          }
+          return inputs
+        }
+        depth -= 1
+        if depth == 0 { return [] }
+        code = ""
+        startsToken = false
+      } else if inputList != nil {
+        inputList?.append(character)
+      } else if depth == 1 {
+        if character.isWhitespace {
+          startsToken = true
+        } else {
+          if startsToken { code = "" }
+          startsToken = false
+          code.append(character)
+        }
+      }
+    }
+    return []
+  }
+
   #if arch(arm64)
+  private static func read(_ feature: Feature, from service: CFTypeRef) -> Value? {
+    guard send(featurePacket(feature), to: service) else { return nil }
+    Thread.sleep(forTimeInterval: 0.06)
+    var reply = [UInt8](repeating: 0, count: 12)
+    guard readI2C(service, 0x37, 0x51, &reply, UInt32(reply.count)) == kIOReturnSuccess else { return nil }
+    return featureReply(reply, for: feature)
+  }
+
+  private static func readInputs(from service: CFTypeRef) -> [UInt16] {
+    var bytes: [UInt8] = []
+    // Stop on the first invalid response and bound discovery on monitors with broken firmware.
+    for _ in 0..<64 {
+      guard send(capabilitiesRequest(offset: bytes.count), to: service, copies: 1) else { break }
+      Thread.sleep(forTimeInterval: 0.06)
+      var reply = [UInt8](repeating: 0, count: 38)
+      guard readI2C(service, 0x37, 0x51, &reply, UInt32(reply.count)) == kIOReturnSuccess,
+            let chunk = capabilitiesChunk(reply, offset: bytes.count), !chunk.isEmpty else { break }
+      bytes += chunk
+      // The feature list can be used as soon as its input entry is complete.
+      let inputs = advertisedInputs(in: String(decoding: bytes, as: UTF8.self))
+      if !inputs.isEmpty { return inputs }
+      if chunk.contains(0) { break }
+    }
+    return []
+  }
+
   private static func readIdentity(_ service: CFTypeRef) -> Identity? {
     var edid = [UInt8](repeating: 0, count: 128)
     guard readI2C(service, 0x50, 0, &edid, UInt32(edid.count)) == kIOReturnSuccess else { return nil }
     return Identity(edid: edid)
   }
 
-  private static func send(_ packet: [UInt8], to service: CFTypeRef) -> Bool {
-    for _ in 0..<2 {
+  private static func send(_ packet: [UInt8], to service: CFTypeRef, copies: Int = 2) -> Bool {
+    for _ in 0..<copies {
       Thread.sleep(forTimeInterval: 0.01)
       guard writeI2C(service, 0x37, 0x51, packet, UInt32(packet.count)) == kIOReturnSuccess else { return false }
     }
