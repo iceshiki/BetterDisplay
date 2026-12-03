@@ -293,9 +293,13 @@ final class DisplayModeMenu: NSObject, NSMenuDelegate {
   }
 
   @objc func revertPreview() {
+    restorePreview(reportFailure: true)
+  }
+
+  func restorePreview(reportFailure: Bool) {
     guard let preview = preview else { return }
     finishPreview()
-    if let result = preview.revert(), result != .success {
+    if let result = preview.revert(), result != .success, reportFailure {
       showError("macOS could not restore the previous display configuration (\(result.rawValue)).")
     }
   }

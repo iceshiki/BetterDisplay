@@ -44,6 +44,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, SPUUpdaterDelegate {
     CGDisplayRegisterReconfigurationCallback({ _, _, _ in app.displayReconfiguration() }, nil)
   }
 
+  func applicationWillTerminate(_: Notification) {
+    displayModes.restorePreview(reportFailure: false)
+    virtualMirroring.stopConfirmedMirrors()
+  }
+
   func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows _: Bool) -> Bool {
     let alert = NSAlert()
     alert.alertStyle = .informational

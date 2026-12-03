@@ -52,6 +52,7 @@ final class VirtualDisplayMirroring: NSObject {
   }
 
   private let confirmation: DisplayModeMenu
+  private var confirmedMirrors: [CGDirectDisplayID: DisplayMirroring.Pair] = [:]
 
   init(confirmation: DisplayModeMenu) {
     self.confirmation = confirmation
@@ -116,13 +117,24 @@ final class VirtualDisplayMirroring: NSObject {
       showError("macOS did not apply the selected mirroring configuration.")
       return
     }
-    confirmation.trackPreview(for: pair.source.id, title: "Keep this mirroring configuration?", keep: {
-      guard pair.matches(enabled: enabled) else { return nil }
-      return pair.configure(enabled: enabled, scope: .forSession)
+    confirmation.trackPreview(for: pair.source.id, title: "Keep this mirroring configuration?", keep: { [weak self] in
+      guard let self = self, pair.matches(enabled: enabled) else { return nil }
+      let result = pair.configure(enabled: enabled, scope: .forSession)
+      if result == .success {
+        self.confirmedMirrors[pair.target.id] = enabled ? pair : nil
+      }
+      return result
     }, revert: {
       guard pair.matches(enabled: enabled) else { return nil }
       return pair.configure(enabled: !enabled, scope: .forAppOnly)
     })
+  }
+
+  func stopConfirmedMirrors() {
+    for pair in confirmedMirrors.values where pair.isMirroring {
+      _ = pair.configure(enabled: false, scope: .forSession)
+    }
+    confirmedMirrors.removeAll()
   }
 
   private func showError(_ message: String) {
